@@ -180,6 +180,48 @@ type PaperPerformance = {
   brokerSubmitted: false;
 };
 
+type PaperAnalyticsGroup = {
+  key: string;
+  approvedOrders: number;
+  enteredTrades: number;
+  closedTrades: number;
+  noEntry: number;
+  wins: number;
+  losses: number;
+  breakeven: number;
+  targetExits: number;
+  stopExits: number;
+  timeExits: number;
+  winRatePct: number | null;
+  realizedPnl: number;
+  averagePnlPerTrade: number | null;
+  averageReturnPct: number | null;
+  expectancyPerTrade: number | null;
+  averageMfePct: number | null;
+  averageMaePct: number | null;
+  sampleLabel: string;
+};
+
+type PaperAnalytics = {
+  totalOrders: number;
+  enteredTrades: number;
+  closedTrades: number;
+  openTrades: number;
+  noEntry: number;
+  realizedPnl: number;
+  winRatePct: number | null;
+  averageReturnPct: number | null;
+  expectancyPerTrade: number | null;
+  bySymbol: PaperAnalyticsGroup[];
+  byEntryTime: PaperAnalyticsGroup[];
+  byRewardRisk: PaperAnalyticsGroup[];
+  byImpulseAtr: PaperAnalyticsGroup[];
+  byPullbackVolume: PaperAnalyticsGroup[];
+  byConfirmationTime: PaperAnalyticsGroup[];
+  simulationOnly: true;
+  brokerSubmitted: false;
+};
+
 type PaperPortfolioOpenPosition = {
   paperOrderId: string;
   symbol: string;
@@ -262,6 +304,7 @@ type DashboardSession = {
   webullSafety?: WebullSafetyStatus;
   paperPerformance?: PaperPerformance;
   paperPortfolio?: PaperPortfolio;
+  paperAnalytics?: PaperAnalytics;
 };
 
 const fallbackSession: DashboardSession = {
@@ -1081,6 +1124,89 @@ function PriceChart({ stock }: { stock: DashboardSymbol }) {
     </div>
   );
 }
+
+function PaperAnalyticsTable({
+  title,
+  groups,
+}: {
+  title: string;
+  groups: PaperAnalyticsGroup[];
+}) {
+  if (groups.length === 0) return null;
+
+  return (
+    <div className="fibonacci-latest">
+      <strong>{title}</strong>
+
+      <div style={{ overflowX: "auto", marginTop: "12px" }}>
+        <table style={{ width: "100%", minWidth: "760px" }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: "left" }}>Group</th>
+              <th>Closed</th>
+              <th>Win rate</th>
+              <th>Realized P&amp;L</th>
+              <th>Expectancy</th>
+              <th>Avg return</th>
+              <th>Avg MFE</th>
+              <th>Avg MAE</th>
+              <th>Sample</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((group) => (
+              <tr key={`${title}-${group.key}`}>
+                <td>{group.key}</td>
+                <td>{group.closedTrades}</td>
+                <td>
+                  {group.winRatePct === null
+                    ? "—"
+                    : `${group.winRatePct.toFixed(2)}%`}
+                </td>
+                <td
+                  className={
+                    group.realizedPnl > 0
+                      ? "positive"
+                      : group.realizedPnl < 0
+                        ? "negative"
+                        : undefined
+                  }
+                >
+                  {group.realizedPnl >= 0 ? "+" : ""}
+                  {money(group.realizedPnl)}
+                </td>
+                <td>
+                  {group.expectancyPerTrade === null
+                    ? "—"
+                    : money(group.expectancyPerTrade)}
+                </td>
+                <td>
+                  {group.averageReturnPct === null
+                    ? "—"
+                    : `${group.averageReturnPct >= 0 ? "+" : ""}${group.averageReturnPct.toFixed(
+                        4,
+                      )}%`}
+                </td>
+                <td>
+                  {group.averageMfePct === null
+                    ? "—"
+                    : `${group.averageMfePct.toFixed(4)}%`}
+                </td>
+                <td>
+                  {group.averageMaePct === null
+                    ? "—"
+                    : `${group.averageMaePct.toFixed(4)}%`}
+                </td>
+                <td>{group.sampleLabel}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 
 export default function Home() {
   const [session, setSession] = useState(fallbackSession);
@@ -3274,6 +3400,155 @@ export default function Home() {
               <p className="fibonacci-footnote">
                 These figures come from the local simulated Webull
                 paper ledger. No Webull broker order was submitted.
+              </p>
+            </section>
+          ) : null}
+
+          {session.paperAnalytics ? (
+            <section
+              className="panel fibonacci-paper-panel"
+              aria-label="Cumulative local paper analytics"
+            >
+              <div className="panel-heading">
+                <div>
+                  <span className="panel-kicker">
+                    CUMULATIVE PAPER ANALYTICS
+                  </span>
+                  <h2>Fibonacci setup performance</h2>
+                </div>
+                <span className="fibonacci-safety">
+                  SIMULATION ONLY · NOT BROKER SUBMITTED
+                </span>
+              </div>
+
+              <div className="fibonacci-summary">
+                <div>
+                  <small>Total orders</small>
+                  <strong>
+                    {session.paperAnalytics.totalOrders}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Entered trades</small>
+                  <strong>
+                    {session.paperAnalytics.enteredTrades}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Closed trades</small>
+                  <strong>
+                    {session.paperAnalytics.closedTrades}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Open trades</small>
+                  <strong>
+                    {session.paperAnalytics.openTrades}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>No entry</small>
+                  <strong>
+                    {session.paperAnalytics.noEntry}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Win rate</small>
+                  <strong>
+                    {session.paperAnalytics.winRatePct === null
+                      ? "—"
+                      : `${session.paperAnalytics.winRatePct.toFixed(
+                          2,
+                        )}%`}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Realized P&amp;L</small>
+                  <strong
+                    className={
+                      session.paperAnalytics.realizedPnl > 0
+                        ? "positive"
+                        : session.paperAnalytics.realizedPnl < 0
+                          ? "negative"
+                          : undefined
+                    }
+                  >
+                    {session.paperAnalytics.realizedPnl >= 0
+                      ? "+"
+                      : ""}
+                    {money(session.paperAnalytics.realizedPnl)}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Average return</small>
+                  <strong>
+                    {session.paperAnalytics.averageReturnPct === null
+                      ? "—"
+                      : `${
+                          session.paperAnalytics.averageReturnPct >= 0
+                            ? "+"
+                            : ""
+                        }${session.paperAnalytics.averageReturnPct.toFixed(
+                          4,
+                        )}%`}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Expectancy / trade</small>
+                  <strong>
+                    {session.paperAnalytics.expectancyPerTrade === null
+                      ? "—"
+                      : money(
+                          session.paperAnalytics.expectancyPerTrade,
+                        )}
+                  </strong>
+                </div>
+              </div>
+
+              <PaperAnalyticsTable
+                title="By symbol"
+                groups={session.paperAnalytics.bySymbol}
+              />
+
+              <PaperAnalyticsTable
+                title="By entry time"
+                groups={session.paperAnalytics.byEntryTime}
+              />
+
+              <PaperAnalyticsTable
+                title="By reward / risk"
+                groups={session.paperAnalytics.byRewardRisk}
+              />
+
+              <PaperAnalyticsTable
+                title="By impulse ATR"
+                groups={session.paperAnalytics.byImpulseAtr}
+              />
+
+              <PaperAnalyticsTable
+                title="By pullback volume"
+                groups={session.paperAnalytics.byPullbackVolume}
+              />
+
+              <PaperAnalyticsTable
+                title="By confirmation time"
+                groups={session.paperAnalytics.byConfirmationTime}
+              />
+
+              <p className="fibonacci-footnote">
+                These cumulative simulated results are observational
+                only. Each group includes a sample-size label because
+                small samples can be misleading. These analytics do
+                not automatically change Fibonacci strategy
+                parameters or submit broker orders.
               </p>
             </section>
           ) : null}

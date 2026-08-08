@@ -17,6 +17,9 @@ import {
 import {
   validatePaperPortfolio,
 } from "../../../../db/paper-portfolio-safety";
+import {
+  validatePaperAnalytics,
+} from "../../../../db/paper-analytics-safety";
 
 export const dynamic = "force-dynamic";
 
@@ -281,6 +284,9 @@ function validateSession(value: unknown): value is TradingSession {
     ) &&
     validatePaperPortfolio(
       session.paperPortfolio,
+    ) &&
+    validatePaperAnalytics(
+      session.paperAnalytics,
     ) &&
     validateWebullApprovals(
       session.webullApprovals,

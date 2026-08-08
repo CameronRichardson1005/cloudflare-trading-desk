@@ -209,7 +209,7 @@ test("rejects inconsistent daily-loss halt state", async () => {
 });
 
 
-test("rejects remaining loss above configured limit", async () => {
+test("accepts increased remaining loss after profit", async () => {
   const { validatePaperPortfolio } = await import(
     "../db/paper-portfolio-safety.ts"
   );
@@ -224,6 +224,29 @@ test("rejects remaining loss above configured limit", async () => {
     dailyRealizedPnl: 10,
     maxDailyLoss: 50,
     remainingDailyLoss: 60,
+    simulationOnly: true,
+    brokerSubmitted: false,
+  };
+
+  assert.equal(validatePaperPortfolio(candidate), true);
+});
+
+
+test("rejects inconsistent remaining daily loss", async () => {
+  const { validatePaperPortfolio } = await import(
+    "../db/paper-portfolio-safety.ts"
+  );
+
+  const candidate = portfolio();
+
+  candidate.risk = {
+    tradingAllowed: true,
+    reason: "PAPER_TRADING_ALLOWED",
+    availableForNewOrders: 9850,
+    pendingReservedCash: 0,
+    dailyRealizedPnl: 10,
+    maxDailyLoss: 50,
+    remainingDailyLoss: 55,
     simulationOnly: true,
     brokerSubmitted: false,
   };
