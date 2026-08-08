@@ -185,6 +185,48 @@ export type PaperPerformance = {
   brokerSubmitted: false;
 };
 
+export type PaperAnalyticsGroup = {
+  key: string;
+  approvedOrders: number;
+  enteredTrades: number;
+  closedTrades: number;
+  noEntry: number;
+  wins: number;
+  losses: number;
+  breakeven: number;
+  targetExits: number;
+  stopExits: number;
+  timeExits: number;
+  winRatePct: number | null;
+  realizedPnl: number;
+  averagePnlPerTrade: number | null;
+  averageReturnPct: number | null;
+  expectancyPerTrade: number | null;
+  averageMfePct: number | null;
+  averageMaePct: number | null;
+  sampleLabel: string;
+};
+
+export type PaperAnalytics = {
+  totalOrders: number;
+  enteredTrades: number;
+  closedTrades: number;
+  openTrades: number;
+  noEntry: number;
+  realizedPnl: number;
+  winRatePct: number | null;
+  averageReturnPct: number | null;
+  expectancyPerTrade: number | null;
+  bySymbol: PaperAnalyticsGroup[];
+  byEntryTime: PaperAnalyticsGroup[];
+  byRewardRisk: PaperAnalyticsGroup[];
+  byImpulseAtr: PaperAnalyticsGroup[];
+  byPullbackVolume: PaperAnalyticsGroup[];
+  byConfirmationTime: PaperAnalyticsGroup[];
+  simulationOnly: true;
+  brokerSubmitted: false;
+};
+
 export type PaperPortfolioOpenPosition = {
   paperOrderId: string;
   symbol: string;
@@ -267,6 +309,7 @@ export type TradingSession = {
   webullSafety?: WebullSafetyStatus;
   paperPerformance?: PaperPerformance;
   paperPortfolio?: PaperPortfolio;
+  paperAnalytics?: PaperAnalytics;
 };
 
 function database(): D1Database {

@@ -105,9 +105,17 @@ function validatePaperPortfolioRisk(value: unknown): boolean {
     return false;
   }
 
+  const expectedRemainingDailyLoss = Math.max(
+    Number(risk.maxDailyLoss) +
+      Number(risk.dailyRealizedPnl),
+    0,
+  );
+
   if (
-    Number(risk.remainingDailyLoss) >
-    Number(risk.maxDailyLoss) + 0.01
+    Math.abs(
+      Number(risk.remainingDailyLoss) -
+        expectedRemainingDailyLoss,
+    ) > 0.01
   ) {
     return false;
   }
