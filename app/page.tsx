@@ -222,6 +222,34 @@ type PaperAnalytics = {
   brokerSubmitted: false;
 };
 
+type PaperEvaluationFinding = {
+  dimension: string;
+  key: string;
+  closedTrades: number;
+  winRatePct: number | null;
+  expectancyPerTrade: number | null;
+  averageReturnPct: number | null;
+  realizedPnl: number;
+  sampleLabel: string;
+};
+
+type PaperEvaluation = {
+  totalOrders: number;
+  closedTrades: number;
+  evidenceStatus:
+    | "NO DATA"
+    | "VERY EARLY"
+    | "EARLY"
+    | "DEVELOPING"
+    | "REVIEWABLE";
+  evidenceMessage: string;
+  parameterChangesAllowed: false;
+  strongestCohort: PaperEvaluationFinding | null;
+  weakestCohort: PaperEvaluationFinding | null;
+  simulationOnly: true;
+  brokerSubmitted: false;
+};
+
 type PaperPortfolioOpenPosition = {
   paperOrderId: string;
   symbol: string;
@@ -305,6 +333,7 @@ type DashboardSession = {
   paperPerformance?: PaperPerformance;
   paperPortfolio?: PaperPortfolio;
   paperAnalytics?: PaperAnalytics;
+  paperEvaluation?: PaperEvaluation;
 };
 
 const fallbackSession: DashboardSession = {
@@ -3549,6 +3578,143 @@ export default function Home() {
                 small samples can be misleading. These analytics do
                 not automatically change Fibonacci strategy
                 parameters or submit broker orders.
+              </p>
+            </section>
+          ) : null}
+
+          {session.paperEvaluation ? (
+            <section
+              className="panel fibonacci-paper-panel"
+              aria-label="Fibonacci paper evaluation"
+            >
+              <div className="panel-heading">
+                <div>
+                  <span className="panel-kicker">
+                    FIBONACCI PAPER EVALUATION
+                  </span>
+                  <h2>Evidence readiness</h2>
+                </div>
+                <span className="fibonacci-safety">
+                  RESEARCH ONLY · NO PARAMETER CHANGES
+                </span>
+              </div>
+
+              <div className="fibonacci-summary">
+                <div>
+                  <small>Evidence status</small>
+                  <strong>
+                    {session.paperEvaluation.evidenceStatus}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Total orders</small>
+                  <strong>
+                    {session.paperEvaluation.totalOrders}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Closed trades</small>
+                  <strong>
+                    {session.paperEvaluation.closedTrades}
+                  </strong>
+                </div>
+
+                <div>
+                  <small>Parameter changes allowed</small>
+                  <strong className="negative">
+                    NO
+                  </strong>
+                </div>
+              </div>
+
+              <div className="fibonacci-latest">
+                <div>
+                  <small>STRONGEST ELIGIBLE COHORT</small>
+                  <strong>
+                    {session.paperEvaluation.strongestCohort
+                      ? `${
+                          session.paperEvaluation
+                            .strongestCohort.dimension
+                        } · ${
+                          session.paperEvaluation
+                            .strongestCohort.key
+                        }`
+                      : "Not enough evidence"}
+                  </strong>
+
+                  {session.paperEvaluation.strongestCohort ? (
+                    <span>
+                      {
+                        session.paperEvaluation
+                          .strongestCohort.closedTrades
+                      }{" "}
+                      closed · expectancy{" "}
+                      {session.paperEvaluation
+                        .strongestCohort
+                        .expectancyPerTrade === null
+                        ? "—"
+                        : money(
+                            session.paperEvaluation
+                              .strongestCohort
+                              .expectancyPerTrade,
+                          )}{" "}
+                      ·{" "}
+                      {
+                        session.paperEvaluation
+                          .strongestCohort.sampleLabel
+                      }
+                    </span>
+                  ) : null}
+                </div>
+
+                <div>
+                  <small>WEAKEST ELIGIBLE COHORT</small>
+                  <strong>
+                    {session.paperEvaluation.weakestCohort
+                      ? `${
+                          session.paperEvaluation
+                            .weakestCohort.dimension
+                        } · ${
+                          session.paperEvaluation
+                            .weakestCohort.key
+                        }`
+                      : "Not enough evidence"}
+                  </strong>
+
+                  {session.paperEvaluation.weakestCohort ? (
+                    <span>
+                      {
+                        session.paperEvaluation
+                          .weakestCohort.closedTrades
+                      }{" "}
+                      closed · expectancy{" "}
+                      {session.paperEvaluation
+                        .weakestCohort
+                        .expectancyPerTrade === null
+                        ? "—"
+                        : money(
+                            session.paperEvaluation
+                              .weakestCohort
+                              .expectancyPerTrade,
+                          )}{" "}
+                      ·{" "}
+                      {
+                        session.paperEvaluation
+                          .weakestCohort.sampleLabel
+                      }
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <p className="fibonacci-footnote">
+                {session.paperEvaluation.evidenceMessage}
+                {" "}These results are observational only.
+                The bot will not automatically change Fibonacci
+                parameters, INVEST routing, or broker behavior from
+                this evaluation.
               </p>
             </section>
           ) : null}

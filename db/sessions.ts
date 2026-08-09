@@ -227,6 +227,34 @@ export type PaperAnalytics = {
   brokerSubmitted: false;
 };
 
+export type PaperEvaluationFinding = {
+  dimension: string;
+  key: string;
+  closedTrades: number;
+  winRatePct: number | null;
+  expectancyPerTrade: number | null;
+  averageReturnPct: number | null;
+  realizedPnl: number;
+  sampleLabel: string;
+};
+
+export type PaperEvaluation = {
+  totalOrders: number;
+  closedTrades: number;
+  evidenceStatus:
+    | "NO DATA"
+    | "VERY EARLY"
+    | "EARLY"
+    | "DEVELOPING"
+    | "REVIEWABLE";
+  evidenceMessage: string;
+  parameterChangesAllowed: false;
+  strongestCohort: PaperEvaluationFinding | null;
+  weakestCohort: PaperEvaluationFinding | null;
+  simulationOnly: true;
+  brokerSubmitted: false;
+};
+
 export type PaperPortfolioOpenPosition = {
   paperOrderId: string;
   symbol: string;
@@ -310,6 +338,7 @@ export type TradingSession = {
   paperPerformance?: PaperPerformance;
   paperPortfolio?: PaperPortfolio;
   paperAnalytics?: PaperAnalytics;
+  paperEvaluation?: PaperEvaluation;
 };
 
 function database(): D1Database {

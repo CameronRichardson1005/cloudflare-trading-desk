@@ -20,6 +20,9 @@ import {
 import {
   validatePaperAnalytics,
 } from "../../../../db/paper-analytics-safety";
+import {
+  validatePaperEvaluation,
+} from "../../../../db/paper-evaluation-safety";
 
 export const dynamic = "force-dynamic";
 
@@ -287,6 +290,9 @@ function validateSession(value: unknown): value is TradingSession {
     ) &&
     validatePaperAnalytics(
       session.paperAnalytics,
+    ) &&
+    validatePaperEvaluation(
+      session.paperEvaluation,
     ) &&
     validateWebullApprovals(
       session.webullApprovals,
