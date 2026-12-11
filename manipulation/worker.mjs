@@ -1,0 +1,74 @@
+import {symbols,atr,opening,evaluate} from "./engine.mjs";
+import {history,googleToken,publish} from "./providers.mjs";
+
+const eastern=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const holidays=new Set(("2026-01-01 2026-01-19 2026-02-16 2026-04-03 2026-05-25 2026-06-19 2026-07-03 2026-09-07 2026-11-26 2026-12-25 "+
+"2027-01-01 2027-01-18 2027-02-15 2027-03-26 2027-05-31 2027-06-18 2027-07-05 2027-09-06 2027-11-25 2027-12-24 "+
+"2028-01-17 2028-02-21 2028-04-14 2028-05-29 2028-06-19 2028-07-04 2028-09-04 2028-11-23 2028-12-25").split(" "));
+
+export function clock(time) {
+  const p=Object.fromEntries(eastern.formatToParts(time).map(x=>[x.type,x.value]));
+  const date=[p.year,p.month,p.day].join("-");
+  if (+p.year>2028) throw Error("Refresh NYSE calendar");
+  if ([0,6].includes(new Date(time).getUTCDay()) || holidays.has(date) || p.hour!=="09") return;
+  const start=Math.floor(time/60000)*60000+(30-Number(p.minute))*60000;
+  return {date,start,minute:Number(p.minute)};
+}
+
+async function execute(time,env) {
+  const session=clock(time);
+  if (!session) return;
+  const {date,start}=session;
+  let minute=session.minute;
+  let accessToken;
+  const sql=(stmt,...args)=>env.DB.prepare(stmt).bind(...args);
+  const get=()=>sql("SELECT * FROM manipulation_runs WHERE day=?",date).first();
+  let state=await get();
+  if (state?.dashboard_done) return;
+  if (!state) {
+    const daily=await history(env,"D",400);
+    const values=symbols.map(s=>atr(daily[s],date));
+    await sql("INSERT OR IGNORE INTO manipulation_runs(day,atr) VALUES (?,?)",date,JSON.stringify(values)).run();
+    state=await get();
+  }
+  if (minute===44) {
+    accessToken=await googleToken(env);
+    const wait=start+901000-Date.now();
+    if (wait>0) await new Promise(resolve=>setTimeout(resolve,wait));
+    minute=45;
+  }
+  if (minute<45) return;
+  if (!state.rows_json) {
+    const window={start_time:start,end_time:start+900000};
+    const [minutes,native]=await Promise.all([history(env,"M1",16,window),history(env,"M15",2,window)]);
+    const values=JSON.parse(state.atr);
+    const updated=new Date().toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
+    const rows=symbols.map((s,i)=>{
+      try {
+        if (!(values[i]>0)) throw Error("ATR unavailable");
+        return evaluate(s,opening(minutes[s],native[s],start),values[i],updated,date);
+      } catch(error) {
+        return [s,"WARNING",...Array(12).fill(""),error.message,updated,date];
+      }
+    });
+    if (minute<49 && rows.some(row=>row[1]==="WARNING")) throw Error("Opening data incomplete; retry scheduled");
+    await sql("UPDATE manipulation_runs SET rows_json=? WHERE day=? AND rows_json IS NULL",JSON.stringify(rows),date).run();
+    state=await get();
+  }
+  const rows=JSON.parse(state.rows_json);
+  if (!state.sheet_at) {
+    await publish(env,accessToken ?? await googleToken(env),date,rows);
+    const acknowledged=Date.now();
+    await sql("UPDATE manipulation_runs SET sheet_at=COALESCE(sheet_at,?) WHERE day=?",acknowledged,date).run();
+    console.log(JSON.stringify({date,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
+  }
+  const payload={id:"cloud-manipulation-"+date,tradingDate:date,updatedAt:new Date().toISOString(),source:"LIVE_MANIPULATION",dataFeed:"WEBULL",status:rows.some(r=>r[1]==="WARNING")?"INCOMPLETE":"COMPLETE",symbols:rows.map(r=>({
+    symbol:r[0],signal:r[1],barsProcessed:r[1]==="WARNING"?0:15,barsExpected:15,detail:r[14],
+    ...(r[1]==="INVEST"?{levels:{buy:r[2],target:r[3],stop:r[4],tradingStop:r[5]}}:{})
+  }))};
+  const response=await fetch("https://cameron-trading-desk.cameron-richardson.workers.dev/api/sessions/latest",{method:"POST",redirect:"error",headers:{"content-type":"application/json","x-dashboard-key":env.DASHBOARD_INGEST_KEY,"CF-Access-Client-Id":env.CF_ACCESS_CLIENT_ID,"CF-Access-Client-Secret":env.CF_ACCESS_CLIENT_SECRET},body:JSON.stringify(payload)});
+  if (!response.ok || (await response.json()).accepted!==true) throw Error("Dashboard acknowledgement missing");
+  await sql("UPDATE manipulation_runs SET dashboard_done=1 WHERE day=?",date).run();
+}
+
+export default {async scheduled(event,env){await execute(event.scheduledTime,env);}};
