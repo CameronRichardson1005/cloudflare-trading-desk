@@ -273,7 +273,7 @@ function validateSession(value: unknown): value is TradingSession {
       session.source === "LIVE_FIBONACCI" ||
       session.source === "LIVE_FIBONACCI_FINAL"
     ) &&
-    ["IEX", "SIP"].includes(String(session.dataFeed)) &&
+    ["IEX", "SIP", "WEBULL"].includes(String(session.dataFeed)) &&
     (session.status === "COMPLETE" || session.status === "INCOMPLETE") &&
     !Number.isNaN(Date.parse(String(session.updatedAt))) &&
     Array.isArray(session.symbols) &&
