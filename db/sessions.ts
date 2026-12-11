@@ -327,7 +327,7 @@ export type TradingSession = {
     | "LIVE_MANIPULATION"
     | "LIVE_FIBONACCI"
     | "LIVE_FIBONACCI_FINAL";
-  dataFeed: "IEX" | "SIP";
+  dataFeed: "IEX" | "SIP" | "WEBULL";
   status: "COMPLETE" | "INCOMPLETE";
   updatedAt: string;
   symbols: SessionSymbol[];
