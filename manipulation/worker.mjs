@@ -33,31 +33,41 @@ async function execute(time,env) {
   }
   if (minute===44) {
     accessToken=await googleToken(env);
-    const wait=start+901000-Date.now();
+    const wait=start+900000-Date.now();
     if (wait>0) await new Promise(resolve=>setTimeout(resolve,wait));
     minute=45;
   }
   if (minute<45) return;
   if (!state.rows_json) {
     const window={start_time:start,end_time:start+900000};
-    const [minutes,native]=await Promise.all([history(env,"M1",16,window),history(env,"M15",2,window)]);
-    const values=JSON.parse(state.atr);
-    const updated=new Date().toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
-    const rows=symbols.map((s,i)=>{
-      try {
-        if (!(values[i]>0)) throw Error("ATR unavailable");
-        return evaluate(s,opening(minutes[s],native[s],start),values[i],updated,date);
-      } catch(error) {
-        return [s,"WARNING",...Array(12).fill(""),error.message,updated,date];
-      }
-    });
+    const fetchRows=async()=>{
+      const [minutes,native]=await Promise.all([history(env,"M1",16,window),history(env,"M15",2,window)]);
+      const values=JSON.parse(state.atr);
+      const updated=new Date().toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
+      return symbols.map((s,i)=>{
+        try {
+          if (!(values[i]>0)) throw Error("ATR unavailable");
+          return evaluate(s,opening(minutes[s],native[s],start),values[i],updated,date);
+        } catch(error) {
+          return [s,"WARNING",...Array(12).fill(""),error.message,updated,date];
+        }
+      });
+    };
+    let rows=await fetchRows();
+    if (minute===45 && Date.now()<start+903000 && rows.some(row=>row[1]==="WARNING")) {
+      await new Promise(resolve=>setTimeout(resolve,350));
+      rows=await fetchRows();
+    }
     if (minute<49 && rows.some(row=>row[1]==="WARNING")) throw Error("Opening data incomplete; retry scheduled");
-    await sql("UPDATE manipulation_runs SET rows_json=? WHERE day=? AND rows_json IS NULL",JSON.stringify(rows),date).run();
-    state=await get();
+    const winner=await sql("UPDATE manipulation_runs SET rows_json=? WHERE day=? AND rows_json IS NULL RETURNING *",JSON.stringify(rows),date).first();
+    state=winner ?? await get();
   }
   const rows=JSON.parse(state.rows_json);
   if (!state.sheet_at) {
-    await publish(env,accessToken ?? await googleToken(env),date,rows);
+    const token=accessToken ?? await googleToken(env);
+    const untilWindow=start+901000-Date.now();
+    if (untilWindow>0) await new Promise(resolve=>setTimeout(resolve,untilWindow));
+    await publish(env,token,date,rows);
     const acknowledged=Date.now();
     await sql("UPDATE manipulation_runs SET sheet_at=COALESCE(sheet_at,?) WHERE day=?",acknowledged,date).run();
     console.log(JSON.stringify({date,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
