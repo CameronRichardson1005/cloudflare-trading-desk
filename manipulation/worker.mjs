@@ -62,12 +62,17 @@ async function execute(time,env) {
     await sql("UPDATE manipulation_runs SET sheet_at=COALESCE(sheet_at,?) WHERE day=?",acknowledged,date).run();
     console.log(JSON.stringify({date,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
   }
-  const payload={id:"cloud-manipulation-"+date,tradingDate:date,updatedAt:new Date().toISOString(),source:"LIVE_MANIPULATION",dataFeed:"WEBULL",status:rows.some(r=>r[1]==="WARNING")?"INCOMPLETE":"COMPLETE",symbols:rows.map(r=>({
+  const payload={id:"cloud-manipulation-"+date,tradingDate:date,updatedAt:new Date((await get()).sheet_at).toISOString(),source:"LIVE_MANIPULATION",dataFeed:"WEBULL",status:rows.some(r=>r[1]==="WARNING")?"INCOMPLETE":"COMPLETE",symbols:rows.map(r=>({
     symbol:r[0],signal:r[1],barsProcessed:r[1]==="WARNING"?0:15,barsExpected:15,detail:r[14],
     ...(r[1]==="INVEST"?{levels:{buy:r[2],target:r[3],stop:r[4],tradingStop:r[5]}}:{})
   }))};
-  const response=await fetch("https://cameron-trading-desk.cameron-richardson.workers.dev/api/sessions/latest",{method:"POST",redirect:"error",headers:{"content-type":"application/json","x-dashboard-key":env.DASHBOARD_INGEST_KEY,"CF-Access-Client-Id":env.CF_ACCESS_CLIENT_ID,"CF-Access-Client-Secret":env.CF_ACCESS_CLIENT_SECRET},body:JSON.stringify(payload)});
-  if (!response.ok || (await response.json()).accepted!==true) throw Error("Dashboard acknowledgement missing");
+  // The dashboard reads these sessions directly from its bound D1 database.
+  const encoded=JSON.stringify(payload);
+  const processed=payload.symbols.reduce((n,s)=>n+s.barsProcessed,0);
+  await sql("INSERT INTO trading_sessions (id,trading_date,source,status,updated_at,total_bars,expected_bars,payload) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
+    payload.id,date,payload.source,payload.status,payload.updatedAt,processed,15*symbols.length,encoded).run();
+  const saved=await sql("SELECT payload FROM trading_sessions WHERE id=?",payload.id).first();
+  if(saved?.payload!==encoded) throw Error("Dashboard session readback mismatch");
   await sql("UPDATE manipulation_runs SET dashboard_done=1 WHERE day=?",date).run();
 }
 
