@@ -22,7 +22,7 @@ async function checkSheets(env, rows, date, token) {
 async function validate(env) {
   const db=env.DB;
   await db.prepare("CREATE TABLE IF NOT EXISTS manipulation_validation (id TEXT PRIMARY KEY, result TEXT NOT NULL)").run();
-  const id="replay-v2";
+  const id="replay-v3";
   const lock=await db.prepare("INSERT OR IGNORE INTO manipulation_validation VALUES (?,?)").bind(id,"running").run();
   if(!lock.meta.changes) return;
   const report={};
