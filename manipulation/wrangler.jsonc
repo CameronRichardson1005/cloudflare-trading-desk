@@ -1,0 +1,10 @@
+{
+  "name":"manipulation-opening-signals",
+  "main":"worker.mjs",
+  "workers_dev":false,
+  "preview_urls":false,
+  "compatibility_date":"2026-07-27",
+  "compatibility_flags":["nodejs_compat"],
+  "triggers":{"crons":["20,40,44-50,55 13,14 * * MON-FRI"]},
+  "d1_databases":[{"binding":"DB","database_name":"trading-desk","database_id":"0352643f-54df-474e-a1a3-cb7e069ce398"}]
+}
