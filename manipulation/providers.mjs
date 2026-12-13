@@ -33,16 +33,36 @@ export async function googleToken(env) {
   return result.access_token;
 }
 
+function layout(sheetId,values) {
+  const rgb=hex=>({red:(hex>>16)/255,green:((hex>>8)&255)/255,blue:(hex&255)/255});
+  const gridProperties={rowCount:10,columnCount:17,frozenRowCount:1,frozenColumnCount:2,hideGridlines:true};
+  const rows=values.map((row,i)=>({values:row.map((v,j)=>{
+    const invest=row[1]==="INVEST", warn=row[1]==="WARNING";
+    let bg=i%2?0xffffff:0xf0f5fa, fg=0x253d54;
+    if(!i){bg=j<2?0x102943:j<7?0x125967:j<14?0x254562:0x405271;fg=0xffffff;}
+    else if(j===1){bg=warn?0xffe4ac:invest?0x087663:0xe1e9f2;fg=warn?0x803d00:invest?0xffffff:0x445a70;}
+    else if(invest && j>=2 && j<=5){bg=j<4?0xe2f7ef:0xffefed;fg=j<4?0x00644e:0x983b38;}
+    else if(j===10||j===11) fg=String(v).toLowerCase()==="true"?0x087663:0x68788b;
+    const fmt={backgroundColor:rgb(bg),horizontalAlignment:"CENTER",verticalAlignment:"MIDDLE",wrapStrategy:"WRAP",
+      textFormat:{fontFamily:"Roboto",fontSize:j===14?9:j===0&&i?12:10,bold:!i||j<2||(invest&&j<6),foregroundColor:rgb(fg)}};
+    if(i&&j>=2&&j<=13&&j!==10&&j!==11) fmt.numberFormat={type:"NUMBER",pattern:j===6?'0.00"×"':j>=7&&j<=9?'0.00000':'"$"0.0000#'};
+    return {userEnteredValue:{[typeof v==="number"?"numberValue":typeof v==="boolean"?"boolValue":"stringValue"]:v},userEnteredFormat:fmt};
+  })}));
+  const size=(dimension,startIndex,endIndex,pixelSize)=>({updateDimensionProperties:{range:{sheetId,dimension,startIndex,endIndex},properties:{pixelSize},fields:"pixelSize"}});
+  const sizes=[size("ROWS",0,1,46),size("ROWS",1,8,40),...[88,118,105,110,125,120,110,120,106,126,92,104,118,118,305,175,125].map((w,j)=>size("COLUMNS",j,j+1,w))];
+  return {rows,sizes,gridProperties,tabColor:rgb(0x087663)};
+}
+
 export async function publish(env,token,date,rows) {
   const sheetId=Number(date.replaceAll("-","")), title="Manipulation "+date;
   const url="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(env.GOOGLE_SPREADSHEET_ID);
   const auth={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const values=[headers,...rows];
-  const cells=values.map(row=>({values:row.map(v=>({userEnteredValue:{[typeof v==="number"?"numberValue":typeof v==="boolean"?"boolValue":"stringValue"]:v}}))}));
+  const {rows:cells,sizes,gridProperties,tabColor}=layout(sheetId,values);
   try {
     await json(url+":batchUpdate",{method:"POST",headers:auth,body:JSON.stringify({requests:[
-      {addSheet:{properties:{sheetId,title,gridProperties:{rowCount:10,columnCount:17}}}},
-      {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:cells,fields:"userEnteredValue"}}
+      {addSheet:{properties:{sheetId,title,index:0,gridProperties,tabColor}}},
+      {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:cells,fields:"userEnteredValue,userEnteredFormat"}},...sizes
     ]})});
   } catch(error) {
     const range=encodeURIComponent("'"+title+"'!A1:Q8");
