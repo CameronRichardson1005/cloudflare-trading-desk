@@ -20,11 +20,15 @@ async function execute(time,env) {
   if (!session) return;
   const {date,start}=session;
   let minute=session.minute;
-  let accessToken;
+
   const sql=(stmt,...args)=>env.DB.prepare(stmt).bind(...args);
   const get=()=>sql("SELECT * FROM manipulation_runs WHERE day=?",date).first();
   let state=await get();
   if (state?.dashboard_done) return;
+  // Start OAuth alongside market data, even when the warm-up invocation was missed.
+  const tokenReady = minute >= 44 && !state?.sheet_at
+    ? googleToken(env).then(token => ({token}), error => ({error}))
+    : null;
   if (!state) {
     const daily=await history(env,"D",400);
     const values=symbols.map(s=>atr(daily[s],date));
@@ -32,7 +36,7 @@ async function execute(time,env) {
     state=await get();
   }
   if (minute===44) {
-    accessToken=await googleToken(env);
+
     const wait=start+900000-Date.now();
     if (wait>0) await new Promise(resolve=>setTimeout(resolve,wait));
     minute=45;
@@ -53,18 +57,25 @@ async function execute(time,env) {
         }
       });
     };
-    let rows=await fetchRows();
-    if (minute===45 && Date.now()<start+903000 && rows.some(row=>row[1]==="WARNING")) {
-      await new Promise(resolve=>setTimeout(resolve,350));
-      rows=await fetchRows();
+    let rows = await fetchRows();
+    // Retry delayed bars within the target window, reserving time for Sheets.
+    for (const delay of [200, 350, 550, 800]) {
+      if (minute !== 45 || !rows.some(row => row[1] === "WARNING")) break;
+      if (Date.now() + delay > start + 903500) break;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      rows = await fetchRows();
     }
     if (minute<49 && rows.some(row=>row[1]==="WARNING")) throw Error("Opening data incomplete; retry scheduled");
     const winner=await sql("UPDATE manipulation_runs SET rows_json=? WHERE day=? AND rows_json IS NULL RETURNING *",JSON.stringify(rows),date).first();
-    state=winner ?? await get();
+    // Only the invocation that committed the rows initiates publication.
+    // A later scheduled invocation recovers any interrupted write.
+    if (!winner) return;
+    state=winner;
   }
   const rows=JSON.parse(state.rows_json);
   if (!state.sheet_at) {
-    const token=accessToken ?? await googleToken(env);
+    const {token, error} = await tokenReady;
+    if (error) throw error;
     const untilWindow=start+901000-Date.now();
     if (untilWindow>0) await new Promise(resolve=>setTimeout(resolve,untilWindow));
     await publish(env,token,date,rows);
