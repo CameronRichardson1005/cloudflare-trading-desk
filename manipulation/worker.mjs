@@ -43,6 +43,7 @@ async function execute(time,env) {
   }
   if (minute<45) return;
   if (!state.rows_json) {
+    if(Date.now()<start+900000) throw Error("Opening candle still forming");
     const window={start_time:start,end_time:start+900000};
     const fetchRows=async()=>{
       const [minutes,native]=await Promise.all([history(env,"M1",16,window),history(env,"M15",2,window)]);
@@ -76,12 +77,13 @@ async function execute(time,env) {
   if (!state.sheet_at) {
     const {token, error} = await tokenReady;
     if (error) throw error;
-    const untilWindow=start+901000-Date.now();
-    if (untilWindow>0) await new Promise(resolve=>setTimeout(resolve,untilWindow));
+    // Publish as soon as the closed candle and committed rows are ready.
+    const publishStarted=Date.now();
+    if(publishStarted<start+900000) throw Error("Opening candle still forming");
     await publish(env,token,date,rows);
     const acknowledged=Date.now();
     await sql("UPDATE manipulation_runs SET sheet_at=COALESCE(sheet_at,?) WHERE day=?",acknowledged,date).run();
-    console.log(JSON.stringify({date,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
+    console.log(JSON.stringify({date,sheetsStartedAfterCloseMs:publishStarted-start-900000,sheetsRequestMs:acknowledged-publishStarted,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
   }
   const payload={id:"cloud-manipulation-"+date,tradingDate:date,updatedAt:new Date((await get()).sheet_at).toISOString(),source:"LIVE_MANIPULATION",dataFeed:"WEBULL",status:rows.some(r=>r[1]==="WARNING")?"INCOMPLETE":"COMPLETE",symbols:rows.map(r=>({
     symbol:r[0],signal:r[1],barsProcessed:r[1]==="WARNING"?0:15,barsExpected:15,detail:r[14],
