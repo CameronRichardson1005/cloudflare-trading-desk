@@ -58,6 +58,28 @@ export async function publish(env,token,date,rows) {
   const url="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(env.GOOGLE_SPREADSHEET_ID);
   const auth={Authorization:"Bearer "+token,"Content-Type":"application/json"};
   const values=[headers,...rows];
+  // Duplicate only the blank, preformatted layout. Atomic creation still
+  // fails on an existing date, so retries cannot replace historical data.
+  const start={sheetId,rowIndex:0,columnIndex:0};
+  const cellsOnly=values.map(row=>({values:row.map(v=>({userEnteredValue:{[typeof v==="number"?"numberValue":typeof v==="boolean"?"boolValue":"stringValue"]:v}}))}));
+  const requests=[
+    {duplicateSheet:{sourceSheetId:810045,newSheetId:sheetId,newSheetName:title,insertSheetIndex:0}},
+    {updateSheetProperties:{properties:{sheetId,hidden:false},fields:"hidden"}},
+    {updateCells:{start,rows:cellsOnly,fields:"userEnteredValue"}}
+  ];
+  try {
+    await json(url+":batchUpdate",{method:"POST",headers:auth,body:JSON.stringify({requests})});
+    return;
+  } catch (error) {
+    // Missing layout or duplicate date: the atomic add below is safe.
+    // Reconcile uncertain responses before any later scheduled retry.
+    if (error.message !== "sheets.googleapis.com HTTP 400") {
+      const range=encodeURIComponent("'"+title+"'!A1:Q8");
+      const existing=await json(url+"/values/"+range+"?valueRenderOption=UNFORMATTED_VALUE",{headers:auth});
+      if (JSON.stringify(existing.values)!==JSON.stringify(values)) throw error;
+      return;
+    }
+  }
   const {rows:cells,sizes,gridProperties,tabColor}=layout(sheetId,values);
   try {
     await json(url+":batchUpdate",{method:"POST",headers:auth,body:JSON.stringify({requests:[
