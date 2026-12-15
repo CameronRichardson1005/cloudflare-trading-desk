@@ -51,3 +51,32 @@ test("layout publishes all values in a single request",async()=>{
   assert.equal(batch[0].duplicateSheet.newSheetId,20261215);
   assert.deepEqual(batch[2].updateCells.rows.map(r=>r.values.map(c=>Object.values(c.userEnteredValue)[0])),[headers,...rows]);
 });
+
+test("prepared tab creates a unique marker and appends seven rows without overwrites",async()=>{
+  const {prepare,ready}=await import("./providers.mjs");
+  const env={GOOGLE_SPREADSHEET_ID:"fixture"}, day="2026-12-16";
+  const rows=symbols.map(s=>evaluate(s,{o:11,h:11,l:10,c:10},2,"09:45 ET",day));
+  let data=[], marker, writes=0;
+  globalThis.fetch=async(url,opts)=>{
+    if(opts.method!=="POST") return Response.json({values:data});
+    const req=JSON.parse(opts.body).requests;
+    if(req[0].duplicateSheet){
+      marker=null;
+      data=[req[2].updateCells.rows[0].values.map(c=>c.userEnteredValue.stringValue)];
+    } else if(!marker && req[0].addNamedRange?.namedRange.namedRangeId==="opening_20261216"){
+      marker=true;
+      data.push(...req[1].appendCells.rows.map(r=>r.values.map(c=>Object.values(c.userEnteredValue)[0])));
+      writes++;
+    } else return new Response("conflict",{status:400});
+    return Response.json({});
+  };
+  await prepare(env,"fixture",day);
+  assert.equal(await ready(env,"fixture",day),true);
+  await Promise.all([publish(env,"fixture",day,rows,true),publish(env,"fixture",day,rows,true)]);
+  assert.deepEqual(data,[headers,...rows]);
+  assert.equal(writes,1);
+  assert.equal(await ready(env,"fixture",day),false);
+  data[1][0]="manual";
+  await assert.rejects(publish(env,"fixture",day,rows,true));
+  assert.equal(data[1][0],"manual");
+});
