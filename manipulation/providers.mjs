@@ -53,7 +53,29 @@ function layout(sheetId,values) {
   return {rows,sizes,gridProperties,tabColor:rgb(0x087663)};
 }
 
-export async function publish(env,token,date,rows) {
+const marker=date=>"opening_"+date.replaceAll("-","");
+const valueCells=values=>values.map(row=>({values:row.map(v=>({userEnteredValue:{[typeof v==="number"?"numberValue":typeof v==="boolean"?"boolValue":"stringValue"]:v}}))}));
+
+export async function prepare(env,token,date) {
+  const sheetId=Number(date.replaceAll("-","")),title="Manipulation "+date;
+  const url="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(env.GOOGLE_SPREADSHEET_ID);
+  const auth={Authorization:"Bearer "+token,"Content-Type":"application/json"};
+  const requests=[
+    {duplicateSheet:{sourceSheetId:810045,newSheetId:sheetId,newSheetName:title,insertSheetIndex:0}},
+    {updateSheetProperties:{properties:{sheetId,hidden:false},fields:"hidden"}},
+    {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:valueCells([headers]),fields:"userEnteredValue"}}
+  ];
+  await json(url+":batchUpdate",{method:"POST",headers:auth,body:JSON.stringify({requests})});
+}
+
+export async function ready(env,token,date) {
+  const url="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(env.GOOGLE_SPREADSHEET_ID);
+  const range=encodeURIComponent("'Manipulation "+date+"'!A:Q");
+  const res=await json(url+"/values/"+range+"?valueRenderOption=FORMULA",{headers:{Authorization:"Bearer "+token}});
+  return JSON.stringify(res.values)===JSON.stringify([headers]);
+}
+
+export async function publish(env,token,date,rows,prepared=false) {
   const sheetId=Number(date.replaceAll("-","")), title="Manipulation "+date;
   const url="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(env.GOOGLE_SPREADSHEET_ID);
   const auth={Authorization:"Bearer "+token,"Content-Type":"application/json"};
@@ -61,8 +83,12 @@ export async function publish(env,token,date,rows) {
   // Duplicate only the blank, preformatted layout. Atomic creation still
   // fails on an existing date, so retries cannot replace historical data.
   const start={sheetId,rowIndex:0,columnIndex:0};
-  const cellsOnly=values.map(row=>({values:row.map(v=>({userEnteredValue:{[typeof v==="number"?"numberValue":typeof v==="boolean"?"boolValue":"stringValue"]:v}}))}));
-  const requests=[
+  const cellsOnly=valueCells(values);
+  // The dated marker can be created only once. Append never replaces existing rows.
+  const requests=prepared ? [
+    {addNamedRange:{namedRange:{namedRangeId:marker(date),name:marker(date),range:{sheetId,startRowIndex:0,endRowIndex:1,startColumnIndex:0,endColumnIndex:1}}}},
+    {appendCells:{sheetId,rows:cellsOnly.slice(1),fields:"userEnteredValue"}}
+  ] : [
     {duplicateSheet:{sourceSheetId:810045,newSheetId:sheetId,newSheetName:title,insertSheetIndex:0}},
     {updateSheetProperties:{properties:{sheetId,hidden:false},fields:"hidden"}},
     {updateCells:{start,rows:cellsOnly,fields:"userEnteredValue"}}
