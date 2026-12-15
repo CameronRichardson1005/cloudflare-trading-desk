@@ -1,5 +1,5 @@
 import {symbols,atr,opening,evaluate} from "./engine.mjs";
-import {history,googleToken,publish} from "./providers.mjs";
+import {history,googleToken,publish,prepare,ready} from "./providers.mjs";
 
 const eastern=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const holidays=new Set(("2026-01-01 2026-01-19 2026-02-16 2026-04-03 2026-05-25 2026-06-19 2026-07-03 2026-09-07 2026-11-26 2026-12-25 "+
@@ -23,17 +23,25 @@ async function execute(time,env) {
 
   const sql=(stmt,...args)=>env.DB.prepare(stmt).bind(...args);
   const get=()=>sql("SELECT * FROM manipulation_runs WHERE day=?",date).first();
-  let state=await get();
-  if (state?.dashboard_done) return;
+  const pendingState=get();
+
   // Start OAuth alongside market data, even when the warm-up invocation was missed.
-  const tokenReady = minute >= 44 && !state?.sheet_at
-    ? googleToken(env).then(token => ({token}), error => ({error}))
+  const tokenReady = minute >= 44 && minute <= 45
+    ? googleToken(env).then(token => ({token,prepared:ready(env,token,date).catch(()=>false)}), error => ({error}))
     : null;
+  let state=await pendingState;
+  if (state?.dashboard_done) return;
   if (!state) {
     const daily=await history(env,"D",400);
     const values=symbols.map(s=>atr(daily[s],date));
-    await sql("INSERT OR IGNORE INTO manipulation_runs(day,atr) VALUES (?,?)",date,JSON.stringify(values)).run();
-    state=await get();
+    state=await sql("INSERT OR IGNORE INTO manipulation_runs(day,atr) VALUES (?,?) RETURNING *",date,JSON.stringify(values)).first() ?? await get();
+  }
+  if ((minute===20 || minute===40) && !state.rows_json && Date.now()<start+900000) {
+    const token=await googleToken(env);
+    if (minute===40 && await ready(env,token,date).catch(()=>false)) return;
+    try { await prepare(env,token,date); }
+    catch { console.warn("Sheet preparation skipped; atomic creation available at close"); }
+    return;
   }
   if (minute===44) {
 
@@ -75,17 +83,18 @@ async function execute(time,env) {
   }
   const rows=JSON.parse(state.rows_json);
   if (!state.sheet_at) {
-    const {token, error} = await tokenReady;
+    const {token, error,prepared} = tokenReady ? await tokenReady : {token:await googleToken(env)};
     if (error) throw error;
     // Publish as soon as the closed candle and committed rows are ready.
+    const staged=await (prepared ?? ready(env,token,date).catch(()=>false));
     const publishStarted=Date.now();
     if(publishStarted<start+900000) throw Error("Opening candle still forming");
-    await publish(env,token,date,rows);
+    await publish(env,token,date,rows,staged);
     const acknowledged=Date.now();
-    await sql("UPDATE manipulation_runs SET sheet_at=COALESCE(sheet_at,?) WHERE day=?",acknowledged,date).run();
-    console.log(JSON.stringify({date,sheetsStartedAfterCloseMs:publishStarted-start-900000,sheetsRequestMs:acknowledged-publishStarted,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
+    state=await sql("UPDATE manipulation_runs SET sheet_at=COALESCE(sheet_at,?) WHERE day=? RETURNING sheet_at",acknowledged,date).first();
+    console.log(JSON.stringify({date,staged,sheetsStartedAfterCloseMs:publishStarted-start-900000,sheetsRequestMs:acknowledged-publishStarted,sheetsAcknowledgedAfterCloseMs:acknowledged-start-900000}));
   }
-  const payload={id:"cloud-manipulation-"+date,tradingDate:date,updatedAt:new Date((await get()).sheet_at).toISOString(),source:"LIVE_MANIPULATION",dataFeed:"WEBULL",status:rows.some(r=>r[1]==="WARNING")?"INCOMPLETE":"COMPLETE",symbols:rows.map(r=>({
+  const payload={id:"cloud-manipulation-"+date,tradingDate:date,updatedAt:new Date(state.sheet_at).toISOString(),source:"LIVE_MANIPULATION",dataFeed:"WEBULL",status:rows.some(r=>r[1]==="WARNING")?"INCOMPLETE":"COMPLETE",symbols:rows.map(r=>({
     symbol:r[0],signal:r[1],barsProcessed:r[1]==="WARNING"?0:15,barsExpected:15,detail:r[14],
     ...(r[1]==="INVEST"?{levels:{buy:r[2],target:r[3],stop:r[4],tradingStop:r[5]}}:{})
   }))};
