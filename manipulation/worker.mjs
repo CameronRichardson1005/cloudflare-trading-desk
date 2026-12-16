@@ -20,6 +20,7 @@ async function execute(time,env) {
   if (!session) return;
   const {date,start}=session;
   let minute=session.minute;
+  const close=start+900000, invoked=Date.now();
 
   const sql=(stmt,...args)=>env.DB.prepare(stmt).bind(...args);
   const get=()=>sql("SELECT * FROM manipulation_runs WHERE day=?",date).first();
@@ -66,14 +67,32 @@ async function execute(time,env) {
         }
       });
     };
+    const started=Date.now();
     let rows = await fetchRows();
+    const firstResponse=Date.now();
+    let attempts=1;
     // Retry delayed bars within the target window, reserving time for Sheets.
     for (const delay of [200, 350, 550, 800]) {
       if (minute !== 45 || !rows.some(row => row[1] === "WARNING")) break;
       if (Date.now() + delay > start + 903500) break;
       await new Promise(resolve => setTimeout(resolve, delay));
+      attempts++;
       rows = await fetchRows();
     }
+    // Keep the warmed invocation available if early validation fails and
+    // the independent 09:45 trigger arrives late. Never accept partial bars.
+    if(session.minute===44 && rows.some(row=>row[1]==="WARNING")){
+      for(const offset of [3800,6000,9000,13000,19000,27000]){
+        const delay=close+offset-Date.now();
+        if(delay<=0) continue;
+        await new Promise(resolve=>setTimeout(resolve,delay));
+        if((await get())?.rows_json) return;
+        attempts++;
+        rows=await fetchRows();
+        if(!rows.some(row=>row[1]==="WARNING")) break;
+      }
+    }
+    console.log(JSON.stringify({date,trigger:session.minute,invokedMs:invoked-close,firstFetchMs:started-close,firstResponseMs:firstResponse-close,attempts,readyMs:Date.now()-close,warnings:rows.filter(r=>r[1]==="WARNING").length}));
     if (minute<49 && rows.some(row=>row[1]==="WARNING")) throw Error("Opening data incomplete; retry scheduled");
     const winner=await sql("UPDATE manipulation_runs SET rows_json=? WHERE day=? AND rows_json IS NULL RETURNING *",JSON.stringify(rows),date).first();
     // Only the invocation that committed the rows initiates publication.
