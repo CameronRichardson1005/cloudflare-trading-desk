@@ -20,6 +20,7 @@ async function execute(time,env) {
   if (!session) return;
   const {date,start}=session;
   let minute=session.minute;
+  const close=start+900000, invoked=Date.now();
 
   const sql=(stmt,...args)=>env.DB.prepare(stmt).bind(...args);
   const get=()=>sql("SELECT * FROM manipulation_runs WHERE day=?",date).first();
@@ -53,11 +54,28 @@ async function execute(time,env) {
   if (!state.rows_json) {
     if(Date.now()<start+900000) throw Error("Opening candle still forming");
     const window={start_time:start,end_time:start+900000};
+    const timings=[];
     const fetchRows=async()=>{
-      const [minutes,native]=await Promise.all([history(env,"M1",16,window),history(env,"M15",2,window)]);
+      const trace={offsetMs:Date.now()-close};
+      timings.push(trace);
+      const timed=async(span,count)=>{
+        const before=Date.now();
+        try { return await history(env,span,count,window); }
+        finally { trace[span]=Date.now()-before; }
+      };
+      let minutes,native;
+      try { [minutes,native]=await Promise.all([timed("M1",16),timed("M15",2)]); }
+      catch(error){
+        // Retry transport failures only. Leave rate limits and auth to the scheduled recovery.
+        if(session.minute!==44 || !(error.name==="TimeoutError" || error.name==="TypeError" || /HTTP 5[0-9]{2}$/.test(error.message))) throw error;
+        trace.transportFailure=true;
+        return symbols.map(s=>[s,"WARNING"]);
+      }
+      const calculationStart=Date.now();
+
       const values=JSON.parse(state.atr);
       const updated=new Date().toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
-      return symbols.map((s,i)=>{
+      const result=symbols.map((s,i)=>{
         try {
           if (!(values[i]>0)) throw Error("ATR unavailable");
           return evaluate(s,opening(minutes[s],native[s],start),values[i],updated,date);
@@ -65,15 +83,36 @@ async function execute(time,env) {
           return [s,"WARNING",...Array(12).fill(""),error.message,updated,date];
         }
       });
+      trace.calculationMs=Date.now()-calculationStart;
+      trace.warnings=result.filter(row=>row[1]==="WARNING").length;
+      return result;
     };
+    const started=Date.now();
     let rows = await fetchRows();
+    const firstResponse=Date.now();
+    let attempts=1;
     // Retry delayed bars within the target window, reserving time for Sheets.
     for (const delay of [200, 350, 550, 800]) {
       if (minute !== 45 || !rows.some(row => row[1] === "WARNING")) break;
       if (Date.now() + delay > start + 903500) break;
       await new Promise(resolve => setTimeout(resolve, delay));
+      attempts++;
       rows = await fetchRows();
     }
+    // Keep the warmed invocation available if early validation fails and
+    // the independent 09:45 trigger arrives late. Never accept partial bars.
+    if(session.minute===44 && rows.some(row=>row[1]==="WARNING")){
+      for(const offset of [4100,6000,9000,13000,19000,27000]){
+        const delay=close+offset-Date.now();
+        if(delay<=0) continue;
+        await new Promise(resolve=>setTimeout(resolve,delay));
+        if((await get())?.rows_json) return;
+        attempts++;
+        rows=await fetchRows();
+        if(!rows.some(row=>row[1]==="WARNING")) break;
+      }
+    }
+    console.log(JSON.stringify({date,timings,trigger:session.minute,invokedMs:invoked-close,firstFetchMs:started-close,firstResponseMs:firstResponse-close,attempts,readyMs:Date.now()-close,warnings:rows.filter(r=>r[1]==="WARNING").length}));
     if (minute<49 && rows.some(row=>row[1]==="WARNING")) throw Error("Opening data incomplete; retry scheduled");
     const winner=await sql("UPDATE manipulation_runs SET rows_json=? WHERE day=? AND rows_json IS NULL RETURNING *",JSON.stringify(rows),date).first();
     // Only the invocation that committed the rows initiates publication.
@@ -109,3 +148,4 @@ async function execute(time,env) {
 }
 
 export default {async scheduled(event,env){await execute(event.scheduledTime,env);}};
+
