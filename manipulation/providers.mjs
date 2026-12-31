@@ -18,7 +18,8 @@ export async function history(env,timespan,count,window={}) {
   const data=await json("https://"+host+path,{method:"POST",headers:{...signed,"x-version":"v3","x-signature":signature,"Content-Type":"application/json",...(env.WEBULL_ACCESS_TOKEN?{"x-access-token":env.WEBULL_ACCESS_TOKEN}:{})},body});
   return Object.fromEntries(symbols.map(s=>{
     const groups=data.result.filter(g=>g.symbol===s);
-    return [s,groups.length===1 ? normalize(groups[0]) : []];
+    try { return [s,groups.length===1 ? normalize(groups[0]) : []]; }
+    catch(error) { error.barSymbol=s; throw error; }
   }));
 }
 
