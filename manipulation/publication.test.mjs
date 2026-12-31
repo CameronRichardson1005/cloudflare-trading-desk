@@ -80,3 +80,57 @@ test("prepared tab creates a unique marker and appends seven rows without overwr
   await assert.rejects(publish(env,"fixture",day,rows,true));
   assert.equal(data[1][0],"manual");
 });
+
+import {opening} from "./engine.mjs";
+import diagnosticWorker from "./worker.mjs";
+
+test("report mismatch fields and missing minutes without relaxing validation",()=>{
+  const bars=Array.from({length:15},(_,i)=>({t:i*60000,o:11,h:11,l:10,c:10,v:1}));
+  let detail={};
+  assert.throws(()=>opening(bars,[bars[0]],0,detail),/mismatch/);
+  assert.deepEqual(detail.fields,["v"]);
+  detail={};
+  assert.throws(()=>opening(bars.slice(1),[],0,detail),/Incomplete/);
+  assert.deepEqual(detail.missingMinutes,[0]);
+  assert.throws(()=>opening(bars,[],0,detail),/mismatch/);
+  assert.equal(detail.missingM15,true);
+  const match={...bars[0],v:15};
+  assert.equal(opening(bars,[match],0),match);
+});
+
+test("diagnostic failure preserves original exception and omits arbitrary messages",async()=>{
+  let record;
+  const failure=new Error("private-string");
+  const DB={prepare:()=>({bind:(...args)=>({
+    first:async()=>{throw failure;},
+    run:async()=>{record=args;throw Error("unavailable");}
+  })})};
+  await assert.rejects(diagnosticWorker.scheduled({scheduledTime:Date.parse("2026-12-31T14:46:00Z")},{DB}),e=>e===failure);
+  assert.equal(record[3],"error");
+  assert.ok(!record[4].includes("private-string"));
+});
+
+test("persist one stock volume mismatch before scheduled recovery",async(t)=>{
+  const start=Date.parse("2026-12-31T14:30:00Z");
+  const previous=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=previous;});
+  globalThis.fetch=async(_,options)=>{
+    const one=JSON.parse(options.body).timespan==="M1";
+    return Response.json({result:symbols.map(symbol=>({symbol,result:Array.from({length:one?15:1},(_,i)=>({
+      time:new Date(start+i*60000).toISOString(),open:11,high:11,low:10,close:10,volume:one?1:symbol==="OPEN"?14:15
+    }))}))});
+  };
+  let record;
+  const DB={prepare:()=>({bind:(...args)=>({
+    first:async()=>({atr:JSON.stringify(symbols.map(()=>2))}),
+    run:async()=>{record=args;}
+  })})};
+  const now=Date.now;
+  Date.now=()=>start+960000;
+  t.after(()=>{Date.now=now;});
+  await assert.rejects(diagnosticWorker.scheduled({scheduledTime:start+960000},{DB,WEBULL_APP_KEY:"fake",WEBULL_APP_SECRET:"fake"}),/Opening data incomplete/);
+  assert.equal(record[3],"error");
+  const d=JSON.parse(record[4]);
+  assert.deepEqual(Object.keys(d.attempts[0].failures),["OPEN"]);
+  assert.deepEqual(d.attempts[0].failures.OPEN.fields,["v"]);
+});
