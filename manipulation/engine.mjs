@@ -24,12 +24,17 @@ export function atr(bars,date) {
   return ranges.slice(14).reduce((a,r)=>(13*a+r)/14,ranges.slice(0,14).reduce((a,b)=>a+b,0)/14);
 }
 
-export function opening(minutes,native,start) {
+export function opening(minutes,native,start,detail={}) {
   const bars = minutes.filter(b=>b.t>=start && b.t<start+900000);
-  if (bars.length!==15 || bars.some((b,i)=>b.t!==start+60000*i)) throw Error("Incomplete opening window");
+  if (bars.length!==15 || bars.some((b,i)=>b.t!==start+60000*i)) {
+    detail.missingMinutes=Array.from({length:15},(_,i)=>i).filter(i=>!bars.some(b=>b.t===start+i*60000));
+    throw Error("Incomplete opening window");
+  }
   const bar = native.find(b=>b.t===start);
   const aggregate = {o:bars[0].o,h:Math.max(...bars.map(b=>b.h)),l:Math.min(...bars.map(b=>b.l)),c:bars[14].c,v:bars.reduce((v,b)=>v+b.v,0)};
-  if (!bar || Object.keys(aggregate).some(k=>Math.abs(bar[k]-aggregate[k])>0.000001)) throw Error("Opening candle mismatch");
+  if (!bar) detail.missingM15=true;
+  else detail.fields=Object.keys(aggregate).filter(k=>Math.abs(bar[k]-aggregate[k])>0.000001);
+  if (!bar || detail.fields.length) throw Error("Opening candle mismatch");
   return bar;
 }
 
